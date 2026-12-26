@@ -1,0 +1,97 @@
+"""ЛР-7, завдання 2.2: візуалізація еволюції CMA-ES на функції Растригіна."""
+import numpy as np
+import matplotlib.pyplot as plt
+from deap import base, benchmarks, cma, creator, tools
+
+
+def create_toolbox(strategy):
+    # Від'ємна вага: задача мінімізації
+    creator.create("FitnessMin", base.Fitness, weights=(-1.0,))
+    creator.create("Individual", list, fitness=creator.FitnessMin)
+
+    toolbox = base.Toolbox()
+    toolbox.register("evaluate", benchmarks.rastrigin)
+    # Парадигма "генерація - оновлення"
+    toolbox.register("generate", strategy.generate, creator.Individual)
+    toolbox.register("update", strategy.update)
+    return toolbox
+
+
+if __name__ == "__main__":
+    np.random.seed(7)
+    num_individuals = 10      # розмірність задачі
+    num_generations = 125
+
+    strategy = cma.Strategy(centroid=[5.0] * num_individuals, sigma=5.0,
+                            lambda_=20 * num_individuals)
+    toolbox = create_toolbox(strategy)
+
+    hall_of_fame = tools.HallOfFame(1)   # найкраща особина за весь час
+    stats = tools.Statistics(lambda x: x.fitness.values)
+    stats.register("avg", np.mean)
+    stats.register("std", np.std)
+    stats.register("min", np.min)
+    stats.register("max", np.max)
+
+    logbook = tools.Logbook()
+    logbook.header = "gen", "evals", "std", "min", "avg", "max"
+
+    # Масиви для побудови графіків
+    sigma = np.empty((num_generations, 1))
+    axis_ratio = np.empty((num_generations, 1))
+    diagD = np.empty((num_generations, num_individuals))
+    fbest = np.empty((num_generations, 1))
+    best = np.empty((num_generations, num_individuals))
+    std = np.empty((num_generations, num_individuals))
+
+    for gen in range(num_generations):
+        population = toolbox.generate()
+        for ind, fit in zip(population, map(toolbox.evaluate, population)):
+            ind.fitness.values = fit
+        toolbox.update(population)
+
+        hall_of_fame.update(population)
+        record = stats.compile(population)
+        logbook.record(evals=len(population), gen=gen, **record)
+        print(logbook.stream)
+
+        sigma[gen] = strategy.sigma
+        axis_ratio[gen] = max(strategy.diagD) ** 2 / min(strategy.diagD) ** 2
+        diagD[gen] = strategy.diagD ** 2
+        fbest[gen] = hall_of_fame[0].fitness.values
+        best[gen] = hall_of_fame[0]
+        std[gen] = np.std(population, axis=0)
+
+    x = list(range(0, strategy.lambda_ * num_generations, strategy.lambda_))
+    avg, max_, min_ = logbook.select("avg", "max", "min")
+
+    plt.figure()
+    plt.semilogy(x, avg, "--b")
+    plt.semilogy(x, max_, "--b")
+    plt.semilogy(x, min_, "-b")
+    plt.semilogy(x, fbest, "-c")
+    plt.semilogy(x, sigma, "-g")
+    plt.semilogy(x, axis_ratio, "-r")
+    plt.grid(True)
+    plt.title("Синій: f-значення, зелений: sigma, червоний: axis ratio")
+    plt.savefig("task2_fig1.png", dpi=150)
+
+    plt.figure()
+    plt.plot(x, best)
+    plt.grid(True)
+    plt.title("Об'єктні змінні")
+    plt.savefig("task2_fig2.png", dpi=150)
+
+    plt.figure()
+    plt.semilogy(x, diagD)
+    plt.grid(True)
+    plt.title("Масштабування (всі основні осі)")
+    plt.savefig("task2_fig3.png", dpi=150)
+
+    plt.figure()
+    plt.semilogy(x, std)
+    plt.grid(True)
+    plt.title("Стандартне відхилення по всіх координатах")
+    plt.savefig("task2_fig4.png", dpi=150)
+
+    plt.show()
